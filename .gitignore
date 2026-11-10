@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.env*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+.wrangler/
+.open-next/
+.DS_Store
+*.log
+src/generated/prisma/
+prisma/*.sqlite*

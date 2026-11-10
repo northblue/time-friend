@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "time-friend",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-02",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "time-friend" }],
+  "workers_dev": true,
+  "routes": [{ "pattern": "time-friend.northblue.cc", "custom_domain": true }],
+  "preview_urls": false,
+  "vars": { "NEXTJS_ENV": "production", "AUTH_URL": "https://time-friend.northblue.cc" },
+  "observability": { "enabled": true },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "time-friend-db",
+    "database_id": "d8a413f0-799e-4cf5-a00a-4734ba3a9596",
+    "migrations_dir": "prisma/migrations"
+  }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "time-friend-files" }]
+}

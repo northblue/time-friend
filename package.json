@@ -1,0 +1,48 @@
+{
+  "name": "time-friend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 8787",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "cf:build": "opennextjs-cloudflare build",
+    "preview": "npm run cf:build && opennextjs-cloudflare preview --config wrangler.local.jsonc",
+    "deploy": "npm run cf:build && opennextjs-cloudflare deploy",
+    "cf:typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "db:generate": "prisma generate",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --config wrangler.local.jsonc",
+    "db:smoke": "node scripts/run-db-smoke.mjs",
+    "auth:smoke": "node scripts/run-auth-smoke.mjs",
+    "auth:http": "node scripts/run-auth-http.mjs",
+    "account:create:local": "node scripts/create-local-account.mjs",
+    "account:password:local": "node scripts/create-local-account.mjs --reset-password",
+    "setup:local": "node scripts/setup-local.mjs"
+  },
+  "dependencies": {
+    "@opennextjs/cloudflare": "1.20.15",
+    "@prisma/adapter-d1": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "bcryptjs": "3.0.3",
+    "better-auth": "1.7.15",
+    "next": "16.4.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "3.3.7",
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.4",
+    "prisma": "7.10.1",
+    "tailwindcss": "4.3.3",
+    "typescript": "6.0.3",
+    "wrangler": "4.156.1"
+  }
+}
