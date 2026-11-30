@@ -1,0 +1,8 @@
+{
+  "password": "Synthetic password for isolated benchmark only",
+  "salt": "time-friend-benchmark-salt",
+  "bcrypt": "$2b$12$GwFbNsuS6l9jjnoKYTHn9uWOYiEeE3G2Xr4tSJwr8mo1dpQ.icELm",
+  "sha256": "9577c82d65abe18eed6986c82ab04e0b74e185ae92941fc591c76b72fc034b08",
+  "sha512": "41f17bc9877da0b7685fee219ffc8628eabfcdb343fc6afa00085919804d8585",
+  "sha256Diagnostic": "c5cb39b0f72b888b939a164efeac2928111fc9019fc4c8c894e513684fe44b1e"
+}

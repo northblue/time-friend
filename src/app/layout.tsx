@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { getLocale } from "@/lib/i18n/server";
+import { getTheme } from "@/lib/theme-server";
 import { LanguageProvider } from "@/components/language-provider";
 
 export const metadata: Metadata = {
@@ -9,6 +10,6 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const locale = await getLocale();
-  return <html lang={locale === "zh" ? "zh-CN" : "en"}><body><LanguageProvider locale={locale}>{children}</LanguageProvider></body></html>;
+  const [locale, theme] = await Promise.all([getLocale(), getTheme()]);
+  return <html lang={locale === "zh" ? "zh-CN" : "en"} data-theme={theme}><body><LanguageProvider locale={locale}>{children}</LanguageProvider></body></html>;
 }

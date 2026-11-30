@@ -21,6 +21,7 @@
   "preview_urls": false,
   "vars": {
     "NEXTJS_ENV": "development",
+    "RESEND_FROM_EMAIL": "Time Friend <onboarding@resend.dev>",
     "AUTH_URL": "http://localhost:8787"
   },
   "observability": {

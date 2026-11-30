@@ -38,21 +38,17 @@ Run `node --experimental-strip-types --test tests/calendar.test.mjs` for date bo
 
 ## Authentication
 
-Email/password login, database sessions and logout use Better Auth with Prisma/D1. The goals page requires an active account and only reads goals owned by that user. Account roles are `USER` and `ADMIN`; the administrator dashboard is not implemented yet. Public registration is disabled.
+Sign in with an emailed six-digit verification code, sent through Resend. Codes expire after 10 minutes, are single-use, and lock after five failed attempts. Sending is limited per email (60-second cooldown, five per hour), with additional IP-based limits. Code storage uses keyed HMAC digests, not plaintext.
 
-`npm run setup:local` creates an ignored `.dev.vars` with a random local secret without overwriting existing settings. `npm run account:create:local` prompts for email, display name, role and a hidden password; it only writes to the local D1 database. Passwords must be at least 12 characters and at most 72 UTF-8 bytes. Existing accounts are not overwritten. No permanent account or default password is installed automatically.
+Only existing active accounts can sign in; public registration remains disabled. Existing user IDs, roles, goals and to-dos are preserved. Password login endpoints are disabled. On the first verified OTP login, Better Auth marks an unverified email verified and revokes its previous unproven account links/sessions.
 
-If a local password is forgotten or was entered incorrectly, run `npm run account:password:local`. Enter the existing email and the new password twice (input stays hidden). This local operator tool atomically updates the password and revokes existing sessions using D1 batch; it preserves the user's role and personal data. It is not a public password-recovery endpoint and never modifies a remote database.
+Configure `RESEND_API_KEY` as a Worker secret and `RESEND_FROM_EMAIL` as the sender. The default `onboarding@resend.dev` sender is intended for testing and restricts recipients; use a verified sender domain before inviting other users. Local development uses ignored `.dev.vars`; never commit mail or authentication secrets.
 
-Both `npm run dev` and `npm run preview` use `http://localhost:8787`; run one at a time. `AUTH_URL` must match the browser's origin (including port). Use a fresh `AUTH_SECRET` and an HTTPS `AUTH_URL` for production; never reuse the local secret.
+`npm run account:create:local` creates an email-code account in local D1 and prompts only for email, display name and role. Password reset commands are retired. No code is logged or exposed by a public debug endpoint.
 
-Use `http://localhost:8787/login` on this computer. A LAN IP is a different origin and requires explicit development and authentication configuration. Login forms explicitly POST to `/api/login` as a fallback when JavaScript is unavailable; credentials must never be sent in a URL. The loading boundary is scoped to goals so that the login form can be rendered without depending on streamed client reveal scripts.
+Both `npm run dev` and `npm run preview` use `http://localhost:8787`; run one at a time. Production uses `https://time-friend.northblue.cc`. Development aliases are explicit and production trusts only `AUTH_URL`.
 
-The current LAN development alias `http://192.168.4.21:8787` is explicitly configured in `next.config.ts` and `src/lib/auth.ts`. The auth alias applies only when `NEXTJS_ENV=development`; production trusts only `AUTH_URL`. Update these explicit local entries if your LAN IP changes. Verify it with `npm run auth:http -- http://192.168.4.21:8787`.
-
-`npm run auth:smoke` verifies authentication in a test Worker and cleans its accounts. With a Workers preview already running, `npm run auth:http` verifies the real Next.js handlers and private goal rendering. Test workers under `scripts/` are never deployed or exposed as application endpoints.
-
-Before public release, finish account recovery/verification policy, administrator management, dependency audit remediation and production CPU testing for password hashing. Session cookies are HttpOnly and SameSite=Lax, with Secure enabled for HTTPS. Login attempts use a persistent atomic D1 rate limiter. Account status is rechecked on protected reads; the future administrator disable action must revoke all of the user's sessions when disabling the account.
+`npm run auth:smoke` verifies OTP expiration, retry limits, concurrent redemption, send limits and disabled accounts without sending actual emails. With the app running locally, `npm run auth:http` verifies real handlers, native POST fallback and authenticated goal/to-do operations. Test helpers are never application routes or deployed Workers.
 
 ```text
 code/                    # Git 仓库与应用工程根目录

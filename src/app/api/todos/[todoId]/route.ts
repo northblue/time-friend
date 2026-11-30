@@ -21,7 +21,7 @@ export async function POST(request: Request, context: { params: Promise<{ todoId
     }
     // Refresh the current to-do view, including All or a selected date.
     const view = form.get("view");
-    const suffix = view === "all" ? "?view=all" : `?date=${todo.plannedDate}`;
-    return goTo(`/todos${suffix}`, request);
+    const suffix = view === "pending" ? "?view=pending" : view === "all" ? "?view=all" : `?date=${todo.plannedDate}`;
+    return goTo(form.get("returnTo") === "/today" ? "/today" : `/todos${suffix}`, request);
   } catch (error) { return writeError(error, "/todos", request); }
 }

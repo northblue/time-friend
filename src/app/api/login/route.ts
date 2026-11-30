@@ -1,4 +1,5 @@
-import { getAuth } from "@/lib/auth";
+import { loginErrorCode } from "@/lib/login-errors";
+import { POST as handleAuth } from "../auth/[...all]/route";
 
 function back(error: string) {
   return new Response(null, { status: 303, headers: { Location: `/login?error=${error}`, "Cache-Control": "no-store" } });
@@ -25,17 +26,22 @@ export async function POST(request: Request) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   const form = new URLSearchParams(new TextDecoder().decode(bytes));
   const email = form.get("email")?.trim().toLowerCase();
-  const password = form.get("password");
-  if (!email || !password) return back("invalid");
+  const code = form.get("code");
+  const sending = form.get("operation") === "send";
+  if (!email || (!sending && (!code || !/^\d{6}$/.test(code)))) return back("invalid");
   const headers = new Headers(request.headers);
   headers.set("content-type", "application/json");
   headers.delete("content-length");
   try {
-    const response = await (await getAuth()).handler(new Request(new URL("/api/auth/sign-in/email", request.url), {
-      method: "POST", headers, body: JSON.stringify({ email, password }),
+    const response = await handleAuth(new Request(new URL(sending ? "/api/auth/email-otp/send-verification-otp" : "/api/auth/sign-in/email-otp", request.url), {
+      method: "POST", headers, body: JSON.stringify(sending ? { email, type: "sign-in" } : { email, otp: code }),
     }));
-    if (!response.ok) return back(response.status === 429 ? "limited" : response.status === 403 ? "origin" : "credentials");
-    const resultHeaders = new Headers({ Location: "/goals", "Cache-Control": "no-store" });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({})) as { code?: string };
+      return back(error.code === "TOO_MANY_ATTEMPTS" ? "limited" : response.status === 400 ? "credentials" : loginErrorCode(response.status));
+    }
+    if (sending) return new Response(null, { status: 303, headers: { Location: "/login?sent=1", "Cache-Control": "no-store" } });
+    const resultHeaders = new Headers({ Location: "/today", "Cache-Control": "no-store" });
     for (const cookie of response.headers.getSetCookie()) resultHeaders.append("Set-Cookie", cookie);
     return new Response(null, { status: 303, headers: resultHeaders });
   } catch { return back("unavailable"); }

@@ -9,7 +9,7 @@
   "workers_dev": true,
   "routes": [{ "pattern": "time-friend.northblue.cc", "custom_domain": true }],
   "preview_urls": false,
-  "vars": { "NEXTJS_ENV": "production", "AUTH_URL": "https://time-friend.northblue.cc" },
+  "vars": { "NEXTJS_ENV": "production", "RESEND_FROM_EMAIL": "Time Friend <onboarding@resend.dev>", "AUTH_URL": "https://time-friend.northblue.cc" },
   "observability": { "enabled": true },
   "d1_databases": [{
     "binding": "DB",

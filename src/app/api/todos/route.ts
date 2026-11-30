@@ -21,6 +21,6 @@ export async function POST(request: Request) {
     if (goalId && stepId) statements.push(env.DB.prepare(`INSERT INTO "Subgoal" ("id","goalId","title","position","plannedDate","createdAt","updatedAt") VALUES (?,?,?,(SELECT COUNT(*) FROM "Subgoal" WHERE "goalId"=?),?,?,?)`).bind(stepId, goalId, title, goalId, plannedDate, now, now));
     statements.push(env.DB.prepare(`INSERT INTO "Todo" ("id","userId","title","notes","plannedDate","subgoalId","createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?)`).bind(id, user.id, title, notes, plannedDate, stepId, now, now));
     await env.DB.batch(statements);
-    return goTo(`/todos?date=${plannedDate}`, request);
+    return goTo(form.get("returnTo") === "/today" ? "/today" : `/todos?date=${plannedDate}`, request);
   } catch (error) { return writeError(error, "/todos", request); }
 }

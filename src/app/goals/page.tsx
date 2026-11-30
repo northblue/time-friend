@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AsyncForm } from "@/components/async-form";
 import { requireUser } from "@/lib/auth";
 import { listMyGoals } from "@/lib/goals";
-import { SignOut } from "@/components/sign-out";
+import { AppShell } from "@/components/app-shell";
 import { ActivityCalendar } from "@/components/activity-calendar";
 import { CreateGoal } from "@/components/create-goal";
 import { dayInZone, validDay } from "@/lib/calendar";
@@ -22,16 +22,7 @@ export default async function GoalsPage({ searchParams }: { searchParams: Promis
     ...todos.map((todo) => ({ id: todo.id, title: todo.title, href: `/todos?date=${todo.plannedDate}#todo-${todo.id}`, contextLabel: todo.subgoal ? `${t("To-do")} · ${todo.subgoal.goal.title}` : t("To-do"), plannedDate: todo.plannedDate, completedAt: todo.completedAt?.toISOString() ?? null })),
   ];
   return (
-    <div className="workspace">
-      <aside className="sidebar">
-        <Link className="brand" href="/goals"><span className="brand-mark">t.</span>time friend<span className="brand-dot">●</span></Link>
-        <p className="sidebar-caption">{t("A LITTLE BETTER, EVERY DAY")}</p>
-        <nav aria-label={t("Main navigation")}><Link href="/goals" aria-current="page"><span aria-hidden="true">↗</span> {t("Goals")}<span className="nav-count">{goals.length}</span></Link><Link className="todo-nav-link" href="/todos"><span aria-hidden="true">✓</span> {t("To-dos")}<span className="nav-count">{todos.filter((todo) => !todo.completedAt).length}</span></Link></nav>
-        <div className="sidebar-note"><span className="sprout" aria-hidden="true">✳</span><p>{t("Good things")}<br />{t("take a little time.")}</p><span>{t("Give yourself room to grow.")}</span></div>
-        <div className="workspace-label"><span className="avatar">{(user.name || user.email).slice(0, 2).toUpperCase()}</span><div>{user.name || user.email}<small>{user.role === "ADMIN" ? t("Administrator") : t("Personal workspace")}</small></div></div>
-      </aside>
-      <main id="main-content">
-        <header className="topbar"><span>{t("Your space to grow")}</span><SignOut /></header>
+    <AppShell active="goals" user={user}>
         <div className="content">
           <div className="eyebrow"><span /> {t("SMALL STEPS. MEANINGFUL PROGRESS.")}</div>
           <div className="page-heading"><div><h1>{t("Make time for")}<br /><em>{t("what matters.")}</em></h1><p>{t("A place for the things you want to become.")}<br />{t("Start with a direction. Find your next small step.")}</p></div><div className="orbit" aria-hidden="true"><span>✳</span><i /><b>GROW AT YOUR OWN PACE</b></div></div>
@@ -51,7 +42,6 @@ export default async function GoalsPage({ searchParams }: { searchParams: Promis
           <ActivityCalendar steps={steps} initialDay={initialDay} selectedDay={selectedDay} />
           <footer>TIME FRIEND <span>{t("Be a friend to your future self.")}</span></footer>
         </div>
-      </main>
-    </div>
+    </AppShell>
   );
 }

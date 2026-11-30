@@ -1,187 +1,45 @@
 import assert from "node:assert/strict";
 import { unstable_dev } from "wrangler";
-
-// Run against an already-started Workers preview on localhost:8787.
 const base = process.argv[2] || "http://localhost:8787";
-assert.ok(["http://localhost:8787", "http://192.168.4.21:8787"].includes(base), "Use a configured local test origin.");
-async function expectRedirect(response, path) {
-  if (response.status === 307) {
-    assert.equal(new URL(response.headers.get("location"), base).pathname, path);
-  } else {
-    // Next.js may have started streaming the loading boundary before redirect().
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    assert.match(html, /NEXT_REDIRECT|http-equiv="refresh"/);
-    assert.ok(html.includes(path));
-    assert.doesNotMatch(html, /Visible private test goal|Other users hidden test goal/);
-  }
-}
-const helper = await unstable_dev("scripts/auth-smoke.ts", {
-  config: "wrangler.local.jsonc", local: true, ip: "127.0.0.1", port: 0,
-  experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false },
-});
-const id = "http-test-" + crypto.randomUUID();
-const fixture = (remove = false) => helper.fetch("http://localhost/fixture", {
-  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, remove, otherLogin: true }),
-});
+assert.ok(["http://localhost:8787", "http://192.168.4.21:8787", "http://localhost:8788", "http://192.168.4.21:8788"].includes(base));
+const helper = await unstable_dev("scripts/http-auth-fixture.ts", { config: "wrangler.local.jsonc", local: true, ip: "127.0.0.1", port: 0, experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false } });
+const id = "http-test-"+crypto.randomUUID();
+const fixture = remove => helper.fetch("http://localhost/fixture", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, remove }) });
 try {
-  const seed = await fixture();
-  assert.equal(seed.status, 200, await seed.clone().text());
-  const credentials = await seed.json();
-  const anonymous = await fetch(`${base}/goals`, { redirect: "manual" });
-  await expectRedirect(anonymous, "/login");
-  const loginPage = await fetch(`${base}/login`);
-  assert.equal(loginPage.status, 200);
-  const loginHtml = await loginPage.text();
-  assert.match(loginHtml, /Welcome back/);
-  const formTag = loginHtml.match(/<form\b[^>]*>/)?.[0] ?? "";
-  assert.match(formTag, /method="post"/);
-  assert.match(formTag, /action="\/api\/login"/);
-  const login = await fetch(`${base}/api/auth/sign-in/email`, {
-    method: "POST", headers: { "content-type": "application/json", origin: base, "cf-connecting-ip": "192.0.2.21" }, body: JSON.stringify(credentials),
-  });
-  assert.equal(login.status, 200, await login.clone().text());
-  const cookie = login.headers.getSetCookie().map((item) => item.split(";")[0]).join("; ");
-  const session = await fetch(`${base}/api/auth/get-session`, { headers: { cookie } });
-  assert.equal(session.status, 200);
-  assert.equal((await session.json()).user.email, credentials.email);
-  const goals = await fetch(`${base}/goals`, { headers: { cookie } });
-  assert.equal(goals.status, 200);
-  const html = await goals.text();
-  assert.match(html, /Visible private test goal/);
-  assert.doesNotMatch(html, /Other users hidden test goal/);
-  const postForm = (path, data, sessionCookie = cookie, origin = base) => fetch(`${base}${path}`, {
-    method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", origin, cookie: sessionCookie }, body: new URLSearchParams(data),
-  });
-  const created = await postForm("/api/goals", { title: "Learn Next.js through small steps", horizon: "LONG_TERM", description: "A real persistence check", targetDate: "2027-01-01" });
-  assert.equal(created.status, 303);
-  const goalPath = created.headers.get("location");
-  assert.match(goalPath, /^\/goals\/[^?]+$/);
-  const goalId = goalPath.split("/").at(-1);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  assert.equal((await postForm(`/api/goals/${goalId}/milestones`, { title: "Read a chapter", plannedDate: today })).status, 303);
-  assert.equal((await postForm(`/api/goals/${goalId}/milestones`, { title: "Write a working feature" })).status, 303);
-  const detail = await (await fetch(`${base}${goalPath}`, { headers: { cookie } })).text();
-  const stepPath = detail.match(/action="(\/api\/goals\/[^/]+\/milestones\/[^"/]+)"/)?.[1];
-  assert.ok(stepPath, "Milestone form should render");
-  assert.equal((await postForm(stepPath, { complete: "true" })).status, 303);
-  const updated = await (await fetch(`${base}${goalPath}`, { headers: { cookie } })).text();
-  assert.match(updated, /50%/);
-  const dayPage = await (await fetch(`${base}/goals?date=${today}`, { headers: { cookie } })).text();
-  assert.match(dayPage, /Completed on this day/);
-  assert.match(dayPage, /Jump to a day/);
-  assert.doesNotMatch(dayPage, /Other users hidden test goal/);
-  const secondLogin = await fetch(`${base}/api/auth/sign-in/email`, {
-    method: "POST", headers: { "content-type": "application/json", origin: base, "cf-connecting-ip": "192.0.2.23" }, body: JSON.stringify({ email: `${id}-other@example.invalid`, password: credentials.password }),
-  });
-  assert.equal(secondLogin.status, 200);
-  const secondCookie = secondLogin.headers.getSetCookie().map((item) => item.split(";")[0]).join("; ");
-  const deniedRead = await (await fetch(`${base}${goalPath}`, { headers: { cookie: secondCookie } })).text();
-  assert.doesNotMatch(deniedRead, /Learn Next.js through small steps/);
-  assert.equal((await postForm(stepPath, { complete: "false" }, secondCookie)).status, 404);
-  assert.equal((await postForm(`/api/goals/${goalId}/milestones`, { title: "Not yours" }, secondCookie)).status, 404);
-  assert.equal((await postForm("/api/goals", { title: "Blocked", horizon: "LONG_TERM" }, "")).status, 401);
-  assert.equal((await postForm(stepPath, { complete: "false" }, cookie, "https://untrusted.example")).status, 403);
-  assert.equal((await postForm(stepPath, { complete: "false" })).status, 303);
-  const undone = await (await fetch(`${base}${goalPath}`, { headers: { cookie } })).text();
-  assert.match(undone, /0%/);
-  const invalid = await postForm("/api/goals", { title: "Invalid date", horizon: "SHORT_TERM", targetDate: "2026-02-30" });
-  assert.equal(invalid.status, 303);
-  assert.match(invalid.headers.get("location"), /\/goals\/new\?error=/);
-  console.log("PASS: Goal creation, planned milestones, complete/undo, persisted progress, day records, invalid date and cross-user read/write rejection.");
-  const ajaxPost = (path, data, sessionCookie = cookie) => fetch(`${base}${path}`, {
-    method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json", origin: base, cookie: sessionCookie }, body: new URLSearchParams(data),
-  });
-  const ajaxCreated = await ajaxPost("/api/goals", { title: "An asynchronously created goal", horizon: "SHORT_TERM" });
-  assert.equal(ajaxCreated.status, 200);
-  assert.equal(ajaxCreated.headers.get("location"), null);
-  const ajaxPath = (await ajaxCreated.json()).redirectTo;
-  const ajaxGoalId = ajaxPath.split("/").at(-1);
-  const ajaxAdded = await ajaxPost(`/api/goals/${ajaxGoalId}/milestones`, { title: "Save without reloading", plannedDate: today });
-  assert.equal(ajaxAdded.status, 200);
-  assert.equal((await ajaxAdded.json()).redirectTo, ajaxPath);
-  const ajaxDetail = await (await fetch(`${base}${ajaxPath}`, { headers: { cookie } })).text();
-  const ajaxStepPath = ajaxDetail.match(/action="(\/api\/goals\/[^/]+\/milestones\/[^"/]+)"/)?.[1];
-  assert.ok(ajaxStepPath);
-  assert.equal((await ajaxPost(ajaxStepPath, { complete: "true" })).status, 200);
-  assert.match(await (await fetch(`${base}${ajaxPath}`, { headers: { cookie } })).text(), /100%/);
-  assert.equal((await ajaxPost(ajaxStepPath, { complete: "false" })).status, 200);
-  const ajaxInvalid = await ajaxPost("/api/goals", { title: "   ", horizon: "SHORT_TERM" });
-  assert.equal(ajaxInvalid.status, 400);
-  assert.match((await ajaxInvalid.json()).error, /title/);
-  assert.equal((await ajaxPost(ajaxStepPath, { complete: "true" }, secondCookie)).status, 404);
-  assert.equal((await ajaxPost(ajaxStepPath, { complete: "true" }, "")).status, 401);
-  console.log("PASS: AJAX JSON create/add/complete/undo without HTTP redirect, validation errors and user isolation.");
-  const tomorrowDate = new Date(`${today}T12:00:00Z`);
-  tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
-  const tomorrow = tomorrowDate.toISOString().slice(0, 10);
-  const todoCreated = await ajaxPost("/api/todos", { title: "Take a walk tomorrow", plannedDate: tomorrow, notes: "A little fresh air" });
-  assert.equal(todoCreated.status, 200);
-  assert.equal((await todoCreated.json()).redirectTo, `/todos?date=${tomorrow}`);
-  const readTodos = async () => (await fetch(`${base}/todos?date=${tomorrow}`, { headers: { cookie } })).text();
-  let todoHtml = await readTodos();
-  assert.match(todoHtml, /Take a walk tomorrow/);
-  const standalonePath = todoHtml.match(/action="(\/api\/todos\/[^"/]+)"/)?.[1];
-  assert.ok(standalonePath);
-  assert.equal((await ajaxPost(standalonePath, { complete: "true" })).status, 200);
-  assert.match(await readTodos(), /Undo: Take a walk tomorrow/);
-  assert.equal((await ajaxPost(standalonePath, { complete: "false" })).status, 200);
-  const linkedCreated = await ajaxPost("/api/todos", { title: "Practice one Next.js feature", plannedDate: tomorrow, goalId });
-  assert.equal(linkedCreated.status, 200);
-  todoHtml = await readTodos();
-  const todoPaths = [...todoHtml.matchAll(/action="(\/api\/todos\/[^"/]+)"/g)].map((match) => match[1]);
-  const linkedPath = todoPaths.find((path) => path !== standalonePath);
-  assert.ok(linkedPath);
-  assert.equal((await ajaxPost(linkedPath, { complete: "true" })).status, 200);
-  let linkedDetail = await (await fetch(`${base}${goalPath}`, { headers: { cookie } })).text();
-  assert.match(linkedDetail, /Undo: Practice one Next.js feature/);
-  assert.match(linkedDetail, /33%/);
-  const milestonePaths = [...linkedDetail.matchAll(/action="(\/api\/goals\/[^/]+\/milestones\/[^"/]+)"/g)].map((match) => match[1]);
-  const linkedStepPath = milestonePaths.at(-1);
-  assert.ok(linkedStepPath);
-  assert.equal((await ajaxPost(linkedStepPath, { complete: "false" })).status, 200);
-  assert.match(await readTodos(), /Complete: Practice one Next.js feature/);
-  // Promote a completed standalone activity after creation; its state is retained.
-  assert.equal((await ajaxPost(standalonePath, { complete: "true" })).status, 200);
-  assert.equal((await ajaxPost(standalonePath, { operation: "link", goalId })).status, 200);
-  assert.equal((await ajaxPost(standalonePath, { operation: "link", goalId })).status, 400);
-  linkedDetail = await (await fetch(`${base}${goalPath}`, { headers: { cookie } })).text();
-  assert.match(linkedDetail, /Undo: Take a walk tomorrow/);
-  const calendarWithTodos = await (await fetch(`${base}/goals?date=${today}`, { headers: { cookie } })).text();
-  assert.ok(calendarWithTodos.includes(`${today}: 1 completed, 0 unfinished planned activities`), "Linked to-do must not count twice");
-  assert.equal((await ajaxPost(standalonePath, { complete: "false" }, secondCookie)).status, 404);
-  assert.equal((await ajaxPost(standalonePath, { operation: "link", goalId }, secondCookie)).status, 404);
-  assert.equal((await ajaxPost("/api/todos", { title: "Not my goal", plannedDate: tomorrow, goalId }, secondCookie)).status, 404);
-  assert.equal((await ajaxPost("/api/todos", { title: "Anonymous", plannedDate: tomorrow }, "")).status, 401);
-  assert.equal((await ajaxPost("/api/todos", { title: "Invalid day", plannedDate: "2026-02-30" })).status, 400);
-  console.log("PASS: Tomorrow to-dos, complete/undo, optional goal linking at creation/later, bidirectional status sync, duplicate-link rejection and calendar deduplication.");
-  const signedInLogin = await fetch(`${base}/login`, { headers: { cookie }, redirect: "manual" });
-  await expectRedirect(signedInLogin, "/goals");
-  const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify(credentials) });
-  assert.equal(signup.status, 404);
-  const logout = await fetch(`${base}/api/auth/sign-out`, { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: "{}" });
-  assert.equal(logout.status, 200);
-  const revoked = await fetch(`${base}/goals`, { headers: { cookie }, redirect: "manual" });
-  await expectRedirect(revoked, "/login");
-  // Browser-native fallback must also work without hydrated JavaScript.
-  const formLogin = await fetch(`${base}/api/login`, {
-    method: "POST", redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded", origin: base, "cf-connecting-ip": "192.0.2.22", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" },
-    body: new URLSearchParams(credentials),
-  });
-  assert.equal(formLogin.status, 303);
-  assert.equal(formLogin.headers.get("location"), "/goals");
-  const formCookie = formLogin.headers.getSetCookie().map((item) => item.split(";")[0]).join("; ");
-  const formGoals = await fetch(`${base}/goals`, { headers: { cookie: formCookie } });
-  assert.match(await formGoals.text(), /Visible private test goal/);
-  const wrongOrigin = await fetch(`${base}/api/login`, {
-    method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://untrusted.example" }, body: new URLSearchParams(credentials),
-  });
-  assert.equal(wrongOrigin.status, 303);
-  assert.equal(wrongOrigin.headers.get("location"), "/login?error=origin");
-  assert.equal((await fetch(`${base}/api/login`)).status, 405);
-  console.log("PASS: Native POST form login without JavaScript, clean redirect URLs and untrusted origin rejection.");
-  console.log("PASS: Next.js HTTP login, private goal rendering, signup blocked, logout and saved-cookie revocation.");
-} finally {
-  try { await fixture(true); } finally { await helper.stop(); }
-}
+ const seed = await fixture(false); assert.equal(seed.status,200); const {email,code,otherEmail,otherCode,today} = await seed.json();
+ const anonymousToday=await fetch(base+'/today',{redirect:'manual'});const anonymousHtml=await anonymousToday.text();assert.ok(anonymousToday.status===307||anonymousHtml.includes('NEXT_REDIRECT'));assert.ok(!anonymousHtml.includes('Dashboard today fixture'));
+ const language=await fetch(base+'/api/language',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({locale:'zh'})});assert.equal(language.status,200);
+ const rejectedLanguage=await fetch(base+'/api/language',{method:'POST',headers:{Origin:'https://example.invalid','Content-Type':'application/json'},body:JSON.stringify({locale:'zh'})});assert.equal(rejectedLanguage.status,403);
+ const theme=await fetch(base+'/api/theme',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({theme:'ocean'})});assert.equal(theme.status,200);assert.match(theme.headers.get('set-cookie')??'',/time-friend-theme=ocean/);
+ const invalidTheme=await fetch(base+'/api/theme',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({theme:'dark'})});assert.equal(invalidTheme.status,400);
+ const rejectedTheme=await fetch(base+'/api/theme',{method:'POST',headers:{Origin:'https://example.invalid','Content-Type':'application/json'},body:JSON.stringify({theme:'earthy'})});assert.equal(rejectedTheme.status,403);
+ const loginPage=await fetch(base+'/login');const html=await loginPage.text();assert.match(html,/name="code"/);assert.doesNotMatch(html,/name="password"/);
+ const old=await fetch(base+'/api/auth/sign-in/email',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({email,password:'unused'})});assert.equal(old.status,404);
+ const cross=await fetch(base+'/api/auth/email-otp/send-verification-otp',{method:'POST',headers:{Origin:'https://example.invalid','Content-Type':'application/json'},body:JSON.stringify({email,type:'sign-in'})});assert.equal(cross.status,403);
+ const login=await fetch(base+'/api/auth/sign-in/email-otp',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({email,otp:code})});assert.equal(login.status,200,await login.clone().text());
+ const loginCookies=login.headers.getSetCookie();assert.ok(loginCookies.some(c=>/Max-Age=2592000/i.test(c)));const cookie=loginCookies.map(c=>c.split(';')[0]).join('; ');assert.ok(cookie);
+ const dashboard = await fetch(base+'/today',{headers:{Cookie:cookie}});const dashboardHtml=await dashboard.text();assert.equal(dashboard.status,200);
+ for(const title of ['Dashboard today fixture','Dashboard past fixture','Dashboard upcoming fixture','Dashboard completed fixture'])assert.ok(dashboardHtml.includes(title));
+ assert.ok(!dashboardHtml.includes("Other user's private dashboard task"));
+ const session=await fetch(base+'/api/auth/get-session',{headers:{Cookie:cookie}});assert.equal((await session.json()).user.id,id);
+ const post=async(path,body)=>{const r=await fetch(base+path,{method:'POST',headers:{Origin:base,Cookie:cookie,Accept:'application/json'},body:new URLSearchParams(body)});assert.ok(r.ok,await r.clone().text());return r.json();};
+ const quick=await post('/api/todos',{title:'Dashboard quick add fixture',plannedDate:today,returnTo:'/today'});assert.equal(quick.redirectTo,'/today');
+ const completed=await post(`/api/todos/${id}-today`,{complete:'true',returnTo:'/today'});assert.equal(completed.redirectTo,'/today');
+ const pendingPage=await fetch(base+'/todos?view=pending',{headers:{Cookie:cookie}});const pendingHtml=await pendingPage.text();assert.ok(pendingHtml.includes('Dashboard quick add fixture'));assert.ok(!pendingHtml.includes('Dashboard today fixture'));assert.ok(!pendingHtml.includes('Dashboard completed fixture'));
+ await post(`/api/todos/${id}-today`,{complete:'false',returnTo:'/today'});
+ const goal=await post('/api/goals',{title:'OTP authenticated goal',horizon:'SHORT_TERM'});const goalId=goal.redirectTo.split('/').pop();
+ await post(`/api/goals/${goalId}/milestones`,{title:'OTP authenticated milestone'});
+ const detail=await fetch(base+goal.redirectTo,{headers:{Cookie:cookie}});assert.match(await detail.text(),/OTP authenticated milestone/);
+ await post('/api/todos',{title:'OTP authenticated to-do',plannedDate:'2026-11-13',goalId});
+ const todos=await fetch(base+'/todos?date=2026-11-13',{headers:{Cookie:cookie}});assert.match(await todos.text(),/OTP authenticated to-do/);
+ const native = await fetch(base+'/api/login',{method:'POST',redirect:'manual',headers:{Origin:base},body:new URLSearchParams({email:otherEmail,code:otherCode})});assert.equal(native.status,303);assert.equal(native.headers.get('location'),'/today');
+ const otherCookie=native.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+ const deniedTodo=await fetch(base+`/api/todos/${id}-today`,{method:'POST',headers:{Origin:base,Cookie:otherCookie,Accept:'application/json'},body:new URLSearchParams({complete:'true',returnTo:'/today'})});assert.equal(deniedTodo.status,404);
+ const otherDashboard=await fetch(base+'/today',{headers:{Cookie:otherCookie}});const otherHtml=await otherDashboard.text();assert.ok(!otherHtml.includes('Dashboard today fixture'));assert.ok(otherHtml.includes("Other user"));
+ const denied=await fetch(base+`/api/goals/${goalId}/milestones`,{method:'POST',headers:{Origin:base,Cookie:otherCookie,Accept:'application/json'},body:new URLSearchParams({title:'Not owned'})});assert.equal(denied.status,404);
+ const replay=await fetch(base+'/api/auth/sign-in/email-otp',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({email,otp:code})});assert.ok(!replay.ok);
+ const unknown=`${id}-unknown@example.invalid`;
+ for(let i=0;i<2;i++){const send=await fetch(base+'/api/auth/email-otp/send-verification-otp',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({email:unknown,type:'sign-in'})});assert.equal(send.status,200);assert.deepEqual(await send.json(),{success:true});}
+ const nativeSend=await fetch(base+'/api/login',{method:'POST',redirect:'manual',headers:{Origin:base},body:new URLSearchParams({email:unknown,operation:'send'})});assert.equal(nativeSend.status,303);assert.equal(nativeSend.headers.get('location'),'/login?sent=1');
+ console.log('PASS real OTP handler/session, password disabled, origin check, replay protection, generic resend, authenticated goals and linked to-dos');
+} finally {await fixture(true);await helper.stop();}

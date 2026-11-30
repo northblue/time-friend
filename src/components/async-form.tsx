@@ -31,12 +31,12 @@ export function AsyncForm({ action, className, children, resetOnSuccess = false,
       });
       const data: { error?: string; redirectTo?: string } = response.headers.get("content-type")?.includes("application/json") ? await response.json() : {};
       if (!response.ok) {
-        if (response.status === 401) { setError(t("Your session has expired. Sign in again to save your changes.")); return; }
-        throw new Error((data.error ? t(data.error) : "") || (response.status === 403 ? t("This request was blocked. Refresh the page and try again.") : t("Couldn’t save your changes. Please try again.")));
+        if (response.status === 401) { setError("Your session has expired. Sign in again to save your changes."); return; }
+        throw new Error(data.error || (response.status === 403 ? "This request was blocked. Refresh the page and try again." : "Couldn’t save your changes. Please try again."));
       }
-      if (!data.redirectTo?.startsWith("/") || data.redirectTo.startsWith("//")) throw new Error(t("Unexpected response. Please refresh and try again."));
+      if (!data.redirectTo?.startsWith("/") || data.redirectTo.startsWith("//")) throw new Error("Unexpected response. Please refresh and try again.");
       if (resetOnSuccess) form.reset();
-      setMessage(t("Saved."));
+      setMessage("Saved.");
       const destination = data.redirectTo;
       startTransition(() => {
         if (stayOnPage || destination === window.location.pathname) router.refresh();
@@ -44,11 +44,11 @@ export function AsyncForm({ action, className, children, resetOnSuccess = false,
       });
       onSaved?.();
     } catch (failure) {
-      setError(failure instanceof TypeError ? t("We couldn’t connect. Your input is still here; please try again.") : failure instanceof Error ? t(failure.message) : t("Couldn’t save your changes."));
+      setError(failure instanceof TypeError ? "We couldn’t connect. Your input is still here; please try again." : failure instanceof Error ? failure.message : "Couldn’t save your changes.");
     } finally { locked.current = false; setSubmitting(false); }
   }}>
     <fieldset disabled={pending} className="async-fields">{children}</fieldset>
-    {error && <p className="form-error" role="alert">{error}</p>}
-    <span className="save-status" role="status" aria-live="polite">{pending ? t("Saving…") : error ? "" : message}</span>
+    {error && <p className="form-error" role="alert">{t(error)}</p>}
+    <span className="save-status" role="status" aria-live="polite">{pending ? t("Saving…") : error ? "" : t(message)}</span>
   </form>;
 }
